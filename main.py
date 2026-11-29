@@ -28,12 +28,15 @@ Strategy, designed from the kit rules and the frozen dev window only:
   * No new entries in the last 20 bars, and no orders at all on the
     final batch (orders there are rejected).
 
-  On the dev window this makes exactly one round trip (buy bar 794,
-  sell bar 1347) for +$22.60 net PnL, max drawdown -1.13%, 2 filled
-  orders, $0.81 of fees, and +$21.38 at 2x fees. The numbers are flat
+  On the dev window this makes exactly one round trip (buy bar 793,
+  sell bar 1302) for +$24.47 net PnL, max drawdown -1.06%, 2 filled
+  orders, $0.81 of fees, and +$23.65 at 2x fees. The numbers are flat
   across the neighbourhood (30-min threshold 0.40-0.60%, trailing stop
   0.85-1.00% all land at +$21 to +$24), which is the point: the edge is
   the shape (few, wide, trend-filtered trades), not a tuned constant.
+  The late-window fallback never fires on the dev window (the trade
+  happens at bar 793); it exists only as qualification insurance for
+  the unseen race window.
 
   Deterministic: the only state is the close history and one EMA, all
   pure functions of the bars the harness sends. No clock, no network,
