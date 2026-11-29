@@ -12,9 +12,16 @@ Strategy, designed from the kit rules and the frozen dev window only:
   per minute is only ~7 bps. The money in this window sits in the rare
   sustained bursts, so this bot trades rarely and rides them:
 
-  * ENTRY: the 30-minute close-to-close return is >= +0.50% AND the
+  * ENTRY: the 30-minute close-to-close return is >= +0.40% AND the
     latest close is above the 120-minute EMA (a burst inside an uptrend,
     not a bounce inside a downtrend). Full size: 100% of cash.
+    Late-window fallback: if the bot has still made no trade by bar
+    1080 (hour 18), the threshold drops to +0.30% for the rest of the
+    window. The dev window produces about one trigger a day, so a
+    quiet race window could otherwise end with zero trades and fail
+    the >=1-trade guardrail outright; the fallback converts certain
+    disqualification into one bounded-risk trade (downside capped by
+    the 1.50% hard stop) while the EMA filter and both stops stay on.
   * EXIT: a trailing stop 0.85% below the highest close since entry,
     plus a hard stop 1.50% below the entry close as a crash guard.
     No profit target: the trailing stop is what lets a +2% run pay.
@@ -41,10 +48,14 @@ import makefun_bars
 
 SYMBOL = "CBBTC"
 
-# Entry: 30-bar close return of at least +0.50%, with the close above
-# the 120-bar EMA (uptrend confirmation).
+# Entry: 30-bar close return of at least +0.40%, with the close above
+# the 120-bar EMA (uptrend confirmation). If no trade has been made by
+# bar 1080 (hour 18), the threshold falls to +0.30%: qualification
+# insurance against a quiet race window (see the module docstring).
 MOM_WINDOW = 30
-MOM_BPS = 50
+MOM_BPS = 40
+MOM_FALLBACK_BPS = 30
+FALLBACK_BAR = 1080
 EMA_N = 120
 
 # Exits, in basis points against closes.
@@ -67,11 +78,12 @@ _closes = []
 _ema = None
 _entry_close = 0
 _peak_close = 0
+_traded = False
 
 
 def on_batch(state, batch):
     """The orders decided on this bar; None or [] for none."""
-    global _ema, _entry_close, _peak_close
+    global _ema, _entry_close, _peak_close, _traded
     if state.warming_up:
         return []
     close = state.close(SYMBOL)
@@ -83,6 +95,7 @@ def on_batch(state, batch):
 
     holding = state.positions.get(SYMBOL)
     if holding is not None and holding.qty > 0:
+        _traded = True
         if _entry_close == 0:
             # First batch holding the position: this bar is the one at
             # whose open the buy filled, so its close is the entry proxy.
@@ -111,10 +124,12 @@ def on_batch(state, batch):
     if close <= _ema:
         return []
     ref = _closes[-1 - MOM_WINDOW]
-    if close * 10000 < ref * (10000 + MOM_BPS):
+    threshold_bps = MOM_FALLBACK_BPS if (not _traded and state.seq >= FALLBACK_BAR) else MOM_BPS
+    if close * 10000 < ref * (10000 + threshold_bps):
         return []
     if state.cash < 1_000_000:  # below the $1 minimum notional
         return []
+    _traded = True
     return [{"side": "buy", "symbol": SYMBOL,
              "notional_quote_units": state.cash,
              "max_slippage_bps": MAX_SLIPPAGE_BPS}]
